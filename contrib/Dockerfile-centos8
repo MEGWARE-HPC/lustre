@@ -30,11 +30,12 @@ RUN yum config-manager --set-enabled powertools
 RUN yum install -y libyaml-devel libnl3-devel libmount-devel
 
 # to build lipe
-RUN dnf install -y json-c-devel redhat-lsb libssh-devel libattr-devel
+RUN dnf install -y json-c-devel redhat-lsb libssh-devel libattr-devel \
+	guile guile-devel
 
 # to build zfs we need the kernel built
 RUN /bin/bash -c \
-	"cd /tmp/linux-kernel; [[ ! -s arch/x86/boot/bzImage ]] && make oldconfig && make -j8 bzImage"
+	"cd /tmp/linux-kernel; [[ -s arch/x86_64/boot/bzImage ]] || make -j4 oldconfig bzImage"
 
 # to build ZFS
 RUN dnf install -y libtirpc-devel libblkid-devel openssl-devel libuuid-devel
@@ -42,8 +43,10 @@ RUN dnf install -y libtirpc-devel libblkid-devel openssl-devel libuuid-devel
 RUN dnf install -y git
 
 #build and install latest e2fsprogs
+ARG E2FSPROGS_GIT=git://review.whamcloud.com/tools/e2fsprogs.git
+ENV _E2GIT=${E2FSPROGS_GIT}
 RUN /bin/bash -c \
-	"git clone git://git.whamcloud.com/tools/e2fsprogs.git e2fsprogs && \
+	"git clone $_E2GIT e2fsprogs && \
 	cd e2fsprogs && \
 	git checkout -b v1.46.2.wc5 v1.46.2.wc5 && \
 	./configure --with-root-prefix=/usr --enable-elf-shlibs \
@@ -55,12 +58,15 @@ RUN /bin/bash -c \
 
 
 # build and install ZFS
+ARG ZFS_GIT=https://github.com/zfsonlinux/zfs
+ENV _ZFS_GIT=${ZFS_GIT}
 RUN /bin/bash -c \
 	"rm -rf zfs && \
-	git clone https://github.com/zfsonlinux/zfs zfs && \
+	git clone ${_ZFS_GIT} zfs && \
 	cd zfs && \
-	git checkout -b zfs-2.1.2 zfs-2.1.2 && \
+	git checkout -b zfs-2.1.15 zfs-2.1.15 && \
 	sed -i 's/CDDL/GPL/' META && \
+	sed -i 's/struct request_queue r/static struct request_queue r/' config/kernel-blk-queue.m4 && \
 	./autogen.sh && \
 	./configure \
 		--with-linux=/tmp/linux-kernel \
