@@ -1563,7 +1563,7 @@ EXPORT_SYMBOL(ll_release_user_pages);
 	fault_in_iov_iter_readable(iov, bytes)
 #else
 #define ll_iov_iter_fault_in_readable(iov, bytes) \
-	iov_iter_fault_in_readable(iov, bytes)
+	(iov_iter_fault_in_readable(iov, bytes) ? (bytes) : 0)
 #endif
 
 #ifndef HAVE_KTHREAD_USE_MM
@@ -1707,7 +1707,8 @@ static ssize_t __ll_dio_user_copy(struct cl_sub_dio *sdio)
 
 	/* fault in the entire userspace iovec */
 	if (rw == WRITE) {
-		if (unlikely(ll_iov_iter_fault_in_readable(iter, count)))
+		if (unlikely(ll_iov_iter_fault_in_readable(iter, count) ==
+			     count))
 			GOTO(out, status = -EFAULT);
 	}
 
@@ -1721,7 +1722,7 @@ static ssize_t __ll_dio_user_copy(struct cl_sub_dio *sdio)
 	 * use the count of bytes in the chunk, csd_bytes, instead of looking
 	 * at the iovec
 	 */
-	while (true) {
+	while (count) {
 		struct page *page = cdp->cdp_pages[i];
 		unsigned long offset; /* offset into kernel buffer page */
 		size_t copied; /* bytes successfully copied */
@@ -1772,6 +1773,11 @@ static ssize_t __ll_dio_user_copy(struct cl_sub_dio *sdio)
 			 *
 			 * but of course we should not retry indefinitely
 			 */
+			if (rw == WRITE &&
+			    ll_iov_iter_fault_in_readable(iter, count) == count) {
+				status = -EFAULT;
+				break;
+			}
 			if (short_copies > 2) {
 				CERROR("Unaligned DIO copy repeatedly short, count %zd, offset %lu, bytes %lu, copied %zd, pos %lld\n",
 				count, offset, bytes, copied, pos);
@@ -1783,14 +1789,12 @@ static ssize_t __ll_dio_user_copy(struct cl_sub_dio *sdio)
 			continue;
 		}
 
-		if (count == 0)
-			break;
-
+		short_copies = 0;
 		i++;
 	}
 
 	/* if we complete successfully, we should reach all of the pages */
-	LASSERTF(ergo(status == 0, i == cdp->cdp_page_count - 1),
+	LASSERTF(ergo(status == 0, i == cdp->cdp_page_count),
 		 "status: %d, i: %d, cdp->cdp_page_count %u, count %zu\n",
 		  status, i, cdp->cdp_page_count, count);
 
