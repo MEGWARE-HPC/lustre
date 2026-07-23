@@ -409,6 +409,7 @@ extern bool obd_enable_fname_encoding;
 #define OBD_FAIL_LDLM_LOCK_REPLAY	 0x32d
 #define OBD_FAIL_LDLM_REPLAY_PAUSE	 0x32e
 #define OBD_FAIL_LDLM_LOCK_STACK         0x32f
+#define OBD_FAIL_LDLM_FLOCK_DEADLOCK_PAUSE 0x333
 
 /* LOCKLESS IO */
 #define OBD_FAIL_LDLM_SET_CONTENTION		0x385
