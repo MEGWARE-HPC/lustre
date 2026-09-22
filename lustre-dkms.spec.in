@@ -55,7 +55,7 @@
 	%define mkconf_options -k updates
 %endif
 
-%define buildid 1
+%define buildid @RELEASE_ID@
 %define mkconf  lustre/scripts/dkms.mkconf
 
 # There should be a better (non-arch dependent) way to require ext4
