@@ -1,0 +1,102 @@
+jbd2: bound the checkpoint shrinker scan and let it reschedule
+
+Upstream fixes, both in the jbd2 checkpoint shrinker:
+
+  f213e12ff5c9 jbd2: check need_resched() when skipping busy checkpoint
+               buffers
+  15cb16496446 jbd2: bound shrinker scans by examined checkpoint buffers
+
+journal_shrink_one_cp_list() walked the whole checkpoint list for busy
+buffers without consuming the caller's scan budget and without reaching
+the need_resched() check, so a reclaim pass could hold j_list_lock for a
+very long time. Under memory pressure on an MDT that turns into a lock
+convoy: an incident profile on the Celestica testbed recorded 94% of
+cycles in native_queued_spin_lock_slowpath with the MDT service threads
+spinning on j_list_lock, and it also disrupted Pacemaker.
+
+The scan budget is now passed down into the list walk and consumed per
+examined buffer rather than per freed buffer, and a skipped busy buffer
+falls through to the need_resched() check instead of restarting the loop.
+
+An A/B on the testbed gave 2.9x write and 9x stat throughput at
+comparable memory pressure. Apply with -p1 against the kernel tree.
+---
+--- a/fs/jbd2/checkpoint.c
++++ b/fs/jbd2/checkpoint.c
+@@ -354,6 +354,7 @@
+  */
+ static unsigned long journal_shrink_one_cp_list(struct journal_head *jh,
+ 						enum shrink_type type,
++						unsigned long *nr_to_scan,
+ 						bool *released)
+ {
+ 	struct journal_head *last_jh;
+@@ -362,13 +363,15 @@
+ 	int ret;
+ 
+ 	*released = false;
+-	if (!jh)
++	if (!jh || (nr_to_scan && !*nr_to_scan))
+ 		return 0;
+ 
+ 	last_jh = jh->b_cpprev;
+ 	do {
+ 		jh = next_jh;
+ 		next_jh = jh->b_cpnext;
++		if (nr_to_scan)
++			(*nr_to_scan)--;
+ 
+ 		if (type == SHRINK_DESTROY) {
+ 			ret = __jbd2_journal_remove_checkpoint(jh);
+@@ -376,7 +379,7 @@
+ 			ret = jbd2_journal_try_remove_checkpoint(jh);
+ 			if (ret < 0) {
+ 				if (type == SHRINK_BUSY_SKIP)
+-					continue;
++					goto next;
+ 				break;
+ 			}
+ 		}
+@@ -387,9 +390,10 @@
+ 			break;
+ 		}
+ 
++next:
+ 		if (need_resched())
+ 			break;
+-	} while (jh != last_jh);
++	} while (jh != last_jh && (!nr_to_scan || *nr_to_scan));
+ 
+ 	return nr_freed;
+ }
+@@ -411,7 +415,6 @@
+ 	tid_t first_tid = 0, last_tid = 0, next_tid = 0;
+ 	tid_t tid = 0;
+ 	unsigned long nr_freed = 0;
+-	unsigned long freed;
+ 
+ again:
+ 	spin_lock(&journal->j_list_lock);
+@@ -441,10 +444,9 @@
+ 		next_transaction = transaction->t_cpnext;
+ 		tid = transaction->t_tid;
+ 
+-		freed = journal_shrink_one_cp_list(transaction->t_checkpoint_list,
+-						   SHRINK_BUSY_SKIP, &released);
+-		nr_freed += freed;
+-		(*nr_to_scan) -= min(*nr_to_scan, freed);
++		nr_freed += journal_shrink_one_cp_list(transaction->t_checkpoint_list,
++						       SHRINK_BUSY_SKIP,
++						       nr_to_scan, &released);
+ 		if (*nr_to_scan == 0)
+ 			break;
+ 		if (need_resched() || spin_needbreak(&journal->j_list_lock))
+@@ -496,7 +498,7 @@
+ 		transaction = next_transaction;
+ 		next_transaction = transaction->t_cpnext;
+ 		journal_shrink_one_cp_list(transaction->t_checkpoint_list,
+-					   type, &released);
++					   type, NULL, &released);
+ 		/*
+ 		 * This function only frees up some memory if possible so we
+ 		 * dont have an obligation to finish processing. Bail out if

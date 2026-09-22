@@ -131,3 +131,6 @@ doxygen.*
 /debian/changelog
 /debian/control
 megware/out/
+# lustre ignores 00NN-*.patch, which is exactly how our kernel patches are
+# named; they are content, not build output
+!megware/kernel-patches/*.patch
