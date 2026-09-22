@@ -130,3 +130,4 @@ doxygen.*
 /lnet/klnds/o2iblnd/Module.symvers
 /debian/changelog
 /debian/control
+megware/out/
