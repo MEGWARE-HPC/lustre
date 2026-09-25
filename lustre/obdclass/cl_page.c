@@ -190,15 +190,22 @@ static ssize_t ll_get_iov_memory(int rw, struct iov_iter *iter,
 #endif
 }
 
-ssize_t cl_dio_pages_init(const struct lu_env *env, struct cl_object *obj,
-			  struct cl_dio_pages *cdp, struct iov_iter *iter,
-			  int rw, size_t bytes, loff_t offset, bool unaligned)
+ssize_t cl_dio_pages_init(const struct lu_env *env, struct cl_io *io,
+			  struct cl_object *obj, struct cl_dio_pages *cdp,
+			  struct iov_iter *iter, int rw, size_t bytes,
+			  loff_t offset, bool unaligned)
 {
 	struct cl_object *head = obj;
 	pgoff_t index = offset >> PAGE_SHIFT;
 	ssize_t result = 0;
 
 	ENTRY;
+
+	cl_object_for_each(obj, head) {
+		if (obj->co_ops->coo_dio_max_bytes)
+			bytes = obj->co_ops->coo_dio_max_bytes(env, obj, io,
+							       offset, bytes);
+	}
 
 	cdp->cdp_file_offset = offset;
 	cdp->cdp_from = offset & ~PAGE_MASK;
