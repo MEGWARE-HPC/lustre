@@ -1830,8 +1830,14 @@ void ll_io_init(struct cl_io *io, struct file *file, enum cl_io_type iot,
 
 	if (iot == CIT_WRITE) {
 		io->u.ci_wr.wr_append = iocb_ki_flags_check(flags, APPEND);
+		/*
+		 * Treat DIO as a sync write: if it falls back to buffered
+		 * IO, that data is flushed before the write returns, which
+		 * hangs unless the write is sync.
+		 */
 		io->u.ci_wr.wr_sync   = !!(iocb_ki_flags_check(flags, SYNC) ||
 					   iocb_ki_flags_check(flags, DSYNC) ||
+					   iocb_ki_flags_check(flags, DIRECT) ||
 					   IS_SYNC(inode));
 	}
 
