@@ -23,7 +23,7 @@ comparable memory pressure. Apply with -p1 against the kernel tree.
 ---
 --- a/fs/jbd2/checkpoint.c
 +++ b/fs/jbd2/checkpoint.c
-@@ -354,6 +354,7 @@
+@@ -357,6 +357,7 @@
   */
  static unsigned long journal_shrink_one_cp_list(struct journal_head *jh,
  						enum shrink_type type,
@@ -31,7 +31,7 @@ comparable memory pressure. Apply with -p1 against the kernel tree.
  						bool *released)
  {
  	struct journal_head *last_jh;
-@@ -362,13 +363,15 @@
+@@ -365,13 +366,15 @@
  	int ret;
  
  	*released = false;
@@ -48,7 +48,7 @@ comparable memory pressure. Apply with -p1 against the kernel tree.
  
  		if (type == SHRINK_DESTROY) {
  			ret = __jbd2_journal_remove_checkpoint(jh);
-@@ -376,7 +379,7 @@
+@@ -379,7 +382,7 @@
  			ret = jbd2_journal_try_remove_checkpoint(jh);
  			if (ret < 0) {
  				if (type == SHRINK_BUSY_SKIP)
@@ -57,7 +57,7 @@ comparable memory pressure. Apply with -p1 against the kernel tree.
  				break;
  			}
  		}
-@@ -387,9 +390,10 @@
+@@ -390,9 +393,10 @@
  			break;
  		}
  
@@ -69,15 +69,15 @@ comparable memory pressure. Apply with -p1 against the kernel tree.
  
  	return nr_freed;
  }
-@@ -411,7 +415,6 @@
+@@ -414,7 +418,6 @@
  	tid_t first_tid = 0, last_tid = 0, next_tid = 0;
  	tid_t tid = 0;
  	unsigned long nr_freed = 0;
 -	unsigned long freed;
+ 	bool first_set = false;
  
  again:
- 	spin_lock(&journal->j_list_lock);
-@@ -441,10 +444,9 @@
+@@ -447,10 +450,9 @@
  		next_transaction = transaction->t_cpnext;
  		tid = transaction->t_tid;
  
@@ -91,7 +91,7 @@ comparable memory pressure. Apply with -p1 against the kernel tree.
  		if (*nr_to_scan == 0)
  			break;
  		if (need_resched() || spin_needbreak(&journal->j_list_lock))
-@@ -496,7 +498,7 @@
+@@ -502,7 +504,7 @@
  		transaction = next_transaction;
  		next_transaction = transaction->t_cpnext;
  		journal_shrink_one_cp_list(transaction->t_checkpoint_list,
