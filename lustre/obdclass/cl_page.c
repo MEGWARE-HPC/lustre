@@ -136,6 +136,7 @@ static ssize_t ll_get_iov_memory(int rw, struct iov_iter *iter,
 				size_t maxsize)
 {
 #if defined(HAVE_DIO_ITER)
+	size_t count = iov_iter_count(iter);
 	ssize_t bytes;
 	size_t start;
 
@@ -143,8 +144,7 @@ static ssize_t ll_get_iov_memory(int rw, struct iov_iter *iter,
 					  &start);
 	if (bytes > 0) {
 		cdp->cdp_page_count = DIV_ROUND_UP(bytes + start, PAGE_SIZE);
-		if (user_backed_iter(iter))
-			iov_iter_revert(iter, bytes);
+		iov_iter_revert(iter, count - iov_iter_count(iter));
 	}
 	return bytes;
 #else
