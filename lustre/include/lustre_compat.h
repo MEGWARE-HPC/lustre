@@ -596,7 +596,7 @@ static inline void ll_security_release_secctx(char *secdata, u32 seclen,
 #define ll_set_acl(ns, inode, acl, type)	ll_set_acl(inode, acl, type)
 #endif
 
-#ifdef HAVE_IOPS_MKDIR_RETURNS_DENTRY
+#ifdef HAVE_VFS_MKDIR_RETURNS_DENTRY
 #define ll_vfs_mkdir(id, inode, dentry, mode)	\
 	vfs_mkdir((id), (inode), (dentry), (mode))
 #else

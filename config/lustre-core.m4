@@ -5064,6 +5064,31 @@ AC_DEFUN([LC_HAVE_IOPS_MKDIR_RETURNS_DENTRY], [
 ]) # LC_HAVE_IOPS_MKDIR_RETURNS_DENTRY
 
 #
+# LC_HAVE_VFS_MKDIR_RETURNS_DENTRY
+#
+# Linux v6.15 "VFS: Change vfs_mkdir() to return the dentry."
+# Upstream it came with the inode_operations.mkdir change
+# (LC_HAVE_IOPS_MKDIR_RETURNS_DENTRY), but RHEL 10.3 has only that one.
+#
+AC_DEFUN([LC_SRC_HAVE_VFS_MKDIR_RETURNS_DENTRY], [
+	LB2_LINUX_TEST_SRC([vfs_mkdir_returns_dentry], [
+		#include <linux/fs.h>
+	],[
+		struct dentry *dentry;
+
+		dentry = vfs_mkdir(&nop_mnt_idmap, NULL, NULL, 0700);
+		(void)dentry;
+	],[-Werror])
+])
+AC_DEFUN([LC_HAVE_VFS_MKDIR_RETURNS_DENTRY], [
+	LB2_MSG_LINUX_TEST_RESULT([if vfs_mkdir() returns dentry],
+	[vfs_mkdir_returns_dentry], [
+		AC_DEFINE(HAVE_VFS_MKDIR_RETURNS_DENTRY, 1,
+			[vfs_mkdir() returns dentry])
+	])
+]) # LC_HAVE_VFS_MKDIR_RETURNS_DENTRY
+
+#
 # LC_HAVE_TRY_LOOKUP_NOPERM
 #
 # Linux commit v6.15-rc1-5-g06c567403ae5
@@ -5654,6 +5679,7 @@ AC_DEFUN([LC_PROG_LINUX_SRC], [
 	LC_SRC_HAVE_WAIT_ON_PAGE_LOCKED
 	LC_SRC_HAVE_HRTIMER_SETUP
 	LC_SRC_HAVE_IOPS_MKDIR_RETURNS_DENTRY
+	LC_SRC_HAVE_VFS_MKDIR_RETURNS_DENTRY
 
 	# 6.16
 	LC_SRC_HAVE_TRY_LOOKUP_NOPERM
@@ -6002,6 +6028,7 @@ AC_DEFUN([LC_PROG_LINUX_RESULTS], [
 	LC_HAVE_WAIT_ON_PAGE_LOCKED
 	LC_HAVE_HRTIMER_SETUP
 	LC_HAVE_IOPS_MKDIR_RETURNS_DENTRY
+	LC_HAVE_VFS_MKDIR_RETURNS_DENTRY
 
 	# 6.16
 	LC_HAVE_TRY_LOOKUP_NOPERM
