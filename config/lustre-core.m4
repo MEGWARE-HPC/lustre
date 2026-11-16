@@ -5096,6 +5096,33 @@ AC_DEFUN([LC_HAVE_TRY_LOOKUP_NOPERM], [
 ]) # LC_HAVE_TRY_LOOKUP_NOPERM
 
 #
+# LC_HAVE_DCACHE_ANON_UNION_D_ALIAS
+#
+# Linux commit v7.0-rc6-4-g14a51045e10d3
+#  get rid of busy-waiting in shrink_dcache_tree()
+# anonymized the union containing d_alias
+#
+AC_DEFUN([LC_SRC_HAVE_DCACHE_ANON_UNION_D_ALIAS],[
+	LB2_LINUX_TEST_SRC([dentry_d_alias_anonymized], [
+		#include <linux/dcache.h>
+	],[
+		struct dentry *dentry = NULL;
+
+		hlist_del_init(&dentry->d_alias);
+	],[-Werror])
+])
+AC_DEFUN([LC_HAVE_DCACHE_ANON_UNION_D_ALIAS],[
+	LB2_MSG_LINUX_TEST_RESULT([if dentry union with d_alias is anonymized],
+	[dentry_d_alias_anonymized], [
+		AC_DEFINE(DENTRY_D_ALIAS, d_alias,
+			  [union with d_alias is anonymous])
+	], [
+		AC_DEFINE([DENTRY_D_ALIAS], [d_u.d_alias],
+			  [d_u union needed to access d_alias])
+	])
+]) # LC_HAVE_DCACHE_ANON_UNION_D_ALIAS
+
+#
 # LC_PROG_LINUX
 #
 # Lustre linux kernel checks
@@ -5416,6 +5443,9 @@ AC_DEFUN([LC_PROG_LINUX_SRC], [
 
 	# 6.16
 	LC_SRC_HAVE_TRY_LOOKUP_NOPERM
+
+	# 7.1
+	LC_SRC_HAVE_DCACHE_ANON_UNION_D_ALIAS
 ])
 
 AC_DEFUN([LC_PROG_LINUX_RESULTS], [
@@ -5752,6 +5782,9 @@ AC_DEFUN([LC_PROG_LINUX_RESULTS], [
 
 	# 6.16
 	LC_HAVE_TRY_LOOKUP_NOPERM
+
+	# 7.1
+	LC_HAVE_DCACHE_ANON_UNION_D_ALIAS
 ])
 
 #
