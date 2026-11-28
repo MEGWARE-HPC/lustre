@@ -461,12 +461,13 @@
 /**
  * OST_IO_MAXREQSIZE ~=
  *	lustre_msg + ptlrpc_body + obdo + obd_ioobj +
- *	DT_MAX_BRW_PAGES * niobuf_remote
+ *	max(DT_MAX_BRW_PAGES * niobuf_remote, max(PAGE_SIZE, 64KB))
  *
  * - single object with 16 pages is 512 bytes
  * - OST_IO_MAXREQSIZE must be at least 1 niobuf per page of data
  * - Must be a multiple of 1024
- * - should allow a reasonably large SHORT_IO_BYTES size (64KB)
+ * - should allow a reasonably large SHORT_IO_BYTES size (64KB), also for
+ *   large PAGE_SIZE where DT_MAX_BRW_PAGES niobufs take much less space
  */
 #define _OST_MAXREQSIZE_BASE ((unsigned long)(sizeof(struct lustre_msg)   + \
 			     /* lm_buflens */ sizeof(__u32) * 4		  + \
@@ -474,28 +475,33 @@
 					      sizeof(struct obdo)	  + \
 					      sizeof(struct obd_ioobj)	  + \
 					      sizeof(struct niobuf_remote)))
+#define _OST_NIOBUF_SPACE   (sizeof(struct niobuf_remote) * DT_MAX_BRW_PAGES)
+#define _OST_SHORT_IO_SPACE max_t(unsigned long, PAGE_SIZE, 64UL * 1024UL)
 #define _OST_MAXREQSIZE_SUM ((unsigned long)(_OST_MAXREQSIZE_BASE	  + \
-					     sizeof(struct niobuf_remote) * \
-					     DT_MAX_BRW_PAGES))
+				max_t(unsigned long, _OST_NIOBUF_SPACE,	  \
+				      _OST_SHORT_IO_SPACE)))
 /**
  * FIEMAP request can be 4K+ for now
  */
 #define OST_MAXREQSIZE		(16UL * 1024UL)
-#define OST_IO_MAXREQSIZE	max(OST_MAXREQSIZE,			\
-				   ((_OST_MAXREQSIZE_SUM - 1) |		\
-				    (1024UL - 1)) + 1)
+#define _OST_REQSIZE(sum)	max(OST_MAXREQSIZE,			\
+				    (((sum) - 1) | (1024UL - 1)) + 1)
+#define OST_IO_MAXREQSIZE	_OST_REQSIZE(_OST_MAXREQSIZE_SUM)
 /* Safe estimate of free space in standard RPC, provides upper limit for # of
  * bytes of i/o to pack in RPC (skipping bulk transfer).
  */
 #define OST_MAX_SHORT_IO_BYTES	((OST_IO_MAXREQSIZE - _OST_MAXREQSIZE_BASE) & \
 				 PAGE_MASK)
 
-/* Actual size used for short i/o buffer.  Calculation means this:
- * At least one page (for large PAGE_SIZE), or 16 KiB, but not more
- * than the available space aligned to a page boundary.
+/* Default short i/o size: max(PAGE_SIZE, 16 KiB), but not more than
+ * the space a request sized for the niobufs alone leaves, aligned to a
+ * page boundary.  Older servers with the same PAGE_SIZE accept no
+ * more, so this is 0 with 64 KiB PAGE_SIZE.
  */
-#define OBD_DEF_SHORT_IO_BYTES	min(max(PAGE_SIZE, 16UL * 1024UL), \
-				    OST_MAX_SHORT_IO_BYTES)
+#define OBD_DEF_SHORT_IO_BYTES	min(max(PAGE_SIZE, 16UL * 1024UL),	\
+				    (_OST_REQSIZE(_OST_MAXREQSIZE_BASE + \
+						  _OST_NIOBUF_SPACE) -	\
+				     _OST_MAXREQSIZE_BASE) & PAGE_MASK)
 
 #define OST_MAXREPSIZE		(9 * 1024)
 #define OST_IO_MAXREPSIZE	OST_MAXREPSIZE
