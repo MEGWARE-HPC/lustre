@@ -814,6 +814,64 @@ test_33b() {
 }
 run_test 33b "test fid seq allocation"
 
+test_33c() {
+	(( MDS1_VERSION >= $(version_code 2.17.0) )) ||
+		skip "need MDS >= 2.17.0 for rollback of failed seq store"
+
+	local width="seq.cli-cli-$FSNAME-MDT0000-mdc-*.width"
+	local old_width=$($LCTL get_param -n $width | head -n1)
+	local count=20
+	local fid
+	local seq
+	local max=0
+	local i
+
+	mkdir_on_mdt0 $DIR/$tdir || error "mkdir $tdir failed"
+	do_facet $SINGLEMDS sync
+
+	# one FID per sequence, so every create asks the MDT for a sequence
+	stack_trap "$LCTL set_param $width=$old_width"
+	$LCTL set_param $width=1 || error "set $width=1 failed"
+
+	# the store for a set switch fails, so the create must fail
+	stack_trap "do_facet $SINGLEMDS $LCTL set_param fail_loc=0"
+	#define OBD_FAIL_SEQ_STORE		 0x1004
+	do_facet $SINGLEMDS $LCTL set_param fail_loc=0x80001004
+	touch $DIR/$tdir/$tfile.0 && error "create after failed store passed"
+	do_facet $SINGLEMDS $LCTL set_param fail_loc=0
+	touch $DIR/$tdir/$tfile.1 || error "create after failed store failed"
+
+	# switch sets once more; the barrier drops this switch's store
+	replay_barrier $SINGLEMDS
+	#define OBD_FAIL_SEQ_ALLOC                          0x1311
+	do_facet $SINGLEMDS $LCTL set_param fail_loc=0x80001311
+	createmany -o $DIR/$tdir/$tfile- $count ||
+		error "createmany $count files failed"
+	do_facet $SINGLEMDS $LCTL set_param fail_loc=0
+
+	for ((i = 0; i < count; i++)); do
+		fid=$($LFS path2fid $DIR/$tdir/$tfile-$i) ||
+			error "path2fid $tfile-$i failed"
+		seq=${fid%%:*}
+		seq=${seq#\[}
+		(( seq > max )) && max=$seq
+	done
+	echo "max sequence before restart: $(printf %#x $max)"
+
+	fail $SINGLEMDS
+
+	# every sequence handed out after the restart must be above max
+	touch $DIR/$tdir/$tfile.new || error "create after restart failed"
+	fid=$($LFS path2fid $DIR/$tdir/$tfile.new) ||
+		error "path2fid $tfile.new failed"
+	seq=${fid%%:*}
+	seq=${seq#\[}
+	echo "new sequence after restart: $seq"
+	(( seq > max )) ||
+		error "sequence $seq reused, max $(printf %#x $max)"
+}
+run_test 33c "fid seq is not reused after a failed seq store and restart"
+
 test_34() {
 	multiop_bg_pause $DIR/$tfile O_c ||
 		error "multiop_bg_pause $DIR/$tfile failed"
