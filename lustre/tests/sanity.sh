@@ -26689,6 +26689,8 @@ test_248b() {
 	echo "test large parameter 64KB"
 	$LCTL set_param osc.$FSNAME-*.short_io_bytes=65536
 	$LCTL get_param osc.$FSNAME-OST0000*.short_io_bytes
+	size=$($LCTL get_param -n osc.$FSNAME-OST0000*.short_io_bytes)
+	(( size == 65536 )) || error "short_io_bytes=$size, not 65536"
 
 	echo "bs=47008 count=128 oflag=dsync large write $tfile.2"
 	dd if=$TMP/$tfile.0 of=$DIR/$tfile.2 bs=47008 count=128 oflag=dsync ||
