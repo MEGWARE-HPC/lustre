@@ -11217,28 +11217,109 @@ test_64j() {
 run_test 64j "check grants on re-done rpc"
 
 test_64l() {
-	[[ $PARALLEL == "yes" ]] && skip "skip parallel run"
+	[[ $PARALLEL != "yes" ]] || skip "skip parallel run"
 
 	local pgsz=$(get_page_size client)
 	local fl
 
 	$LFS setstripe -c 1 -i 0 $DIR/$tfile || error "setstripe failed"
+	# not zeroes, so a lost page does not read back as a hole
+	dd if=/dev/urandom of=$TMP/$tfile bs=$((pgsz * 2)) count=1 ||
+		error "dd to $TMP/$tfile failed"
+	stack_trap "rm -f $TMP/$tfile"
 
 	# The second page joins the extent the first page started, so it
-	# reserves no grant; force that extent to be restarted.  Skip the
-	# first page, which holds a new extent with no pages yet.
+	# holds no grant reservation when that extent is restarted; force
+	# the restart.  Skip the first page, which holds a new extent with
+	# no pages yet.
 	#define OBD_FAIL_OSC_EXTENT_RESTART 0x41d
 	#define CFS_FAIL_SKIP               0x20000000
 	$LCTL set_param fail_loc=0xa000041d fail_val=1
-	stack_trap "$LCTL set_param fail_loc=0"
-	dd if=/dev/zero of=$DIR/$tfile bs=$((pgsz * 2)) count=1 ||
+	stack_trap "$LCTL set_param fail_loc=0 fail_val=0"
+	dd if=$TMP/$tfile of=$DIR/$tfile bs=$((pgsz * 2)) count=1 ||
 		error "write failed"
 
 	fl=$($LCTL get_param -n fail_loc)
 	(( (fl & 0x40000000) != 0 )) ||
 		error "extent restart was not forced (fail_loc=$fl)"
+
+	# the restarted page went to the OST in a new extent
+	cancel_lru_locks osc
+	cmp $TMP/$tfile $DIR/$tfile || error "data differs after restart"
 }
 run_test 64l "extent restart reserves grant again"
+
+# grant of the OST0000 export of this client, less what the client counts
+grant_gap_64k() {
+	local osc=$1
+	local uuid=$2
+	local client
+	local server
+
+	client=$($LCTL get_param -n $osc.cur_grant_bytes \
+		 $osc.cur_dirty_grant_bytes $osc.cur_lost_grant_bytes |
+		 calc_sum) || return 1
+	server=$(do_facet ost1 $LCTL get_param -n \
+		 obdfilter.$FSNAME-OST0000.exports.*.export |
+		 awk -v uuid="$uuid:" '/^[^ ]/ { cur = ($1 == uuid) }
+			cur && $1 == "granted:" { print $2; exit }')
+	[[ -n "$server" ]] || return 1
+
+	echo $((server - client))
+}
+
+test_64m() {
+	(( OST1_VERSION >= $(version_code v2_13_56-114-g53ee416097a9) )) ||
+		skip "need grant fields in the OST export file"
+	remote_ost_nodsh && skip "remote OST with nodsh"
+
+	local pgsz=$(get_page_size client)
+	local instance=$($LFS getname -i $DIR)
+	local osc=osc.$FSNAME-OST0000-osc-$instance
+	local uuid=$($LCTL get_param -n $osc.uuid)
+	local shrink=$($LCTL get_param -n $osc.grant_shrink)
+	local before
+	local after
+	local fl
+
+	$LCTL set_param $osc.grant_shrink=0
+	stack_trap "$LCTL set_param $osc.grant_shrink=$shrink"
+	$LFS setstripe -c 1 -i 0 $DIR/$tfile || error "setstripe failed"
+	# not zeroes, so a lost page does not read back as a hole
+	dd if=/dev/urandom of=$TMP/$tfile bs=$pgsz count=2 ||
+		error "dd to $TMP/$tfile failed"
+	stack_trap "rm -f $TMP/$tfile"
+
+	# the first write leaves page 0 in a cached extent, and connects
+	# the OSC if it was idle
+	dd if=$TMP/$tfile of=$DIR/$tfile bs=$pgsz count=1 conv=notrunc ||
+		error "write of page 0 failed"
+	# the gap counts the dirty grant of page 0
+	before=$(grant_gap_64k $osc $uuid) || error "cannot read grant"
+
+	# The second write, in a new IO, finds that extent and holds it
+	# again; force the extent to be restarted.
+	#define OBD_FAIL_OSC_EXTENT_RESTART 0x41d
+	$LCTL set_param fail_loc=0x8000041d
+	stack_trap "$LCTL set_param fail_loc=0"
+	dd if=$TMP/$tfile of=$DIR/$tfile bs=$pgsz count=1 skip=1 seek=1 \
+		conv=notrunc || error "write of page 1 failed"
+
+	fl=$($LCTL get_param -n fail_loc)
+	(( (fl & 0x40000000) != 0 )) ||
+		error "extent restart was not forced (fail_loc=$fl)"
+
+	# after sync, the client must count exactly the grant the OST gave it
+	sync
+	after=$(grant_gap_64k $osc $uuid) || error "cannot read grant"
+	echo "OST grant less client grant: before $before after $after"
+	(( after == before )) ||
+		error "client counts $((before - after)) bytes more grant"
+
+	cancel_lru_locks osc
+	cmp $TMP/$tfile $DIR/$tfile || error "data differs after restart"
+}
+run_test 64m "extent restart of a cached extent keeps grant and data"
 
 # bug 1414 - set/get directories' stripe info
 test_65a() {
