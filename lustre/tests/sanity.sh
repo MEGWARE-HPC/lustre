@@ -19432,8 +19432,8 @@ test_150ic() {
 run_test 150ic "Verify fallocate LARGE zero PREALLOC functionality"
 
 test_150id() {
-	(( $OST1_VERSION >= $(version_code 2.17.55) )) ||
-		skip "need OST1 version >= 2.17.55 for the fallocate error flush"
+	(( $OST1_VERSION >= $(version_code 2.17.0) )) ||
+		skip "need OST1 version >= 2.17.0 for the fallocate error flush"
 
 	[[ "$ost1_FSTYPE" == "ldiskfs" ]] ||
 		skip "fallocate zero-range is ldiskfs only"

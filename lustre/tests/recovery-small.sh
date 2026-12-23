@@ -3884,8 +3884,8 @@ run_test 163 "changelog check for fail write and processing records"
 
 test_170() {
 	remote_ost_nodsh && skip "remote OST with nodsh"
-	(( "$OST1_VERSION" >= $(version_code 2.17.53) )) ||
-		skip "Need OST version at least 2.17.53"
+	(( "$OST1_VERSION" >= $(version_code 2.17.0) )) ||
+		skip "Need OST version at least 2.17.0"
 	[[ $(facet_host client) != $(facet_host ost1) ]] ||
 		skip "need ost1 and client on different nodes"
 	local num_files=20
